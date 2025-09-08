@@ -1,5 +1,6 @@
 import logging
 import re
+import time
 from typing import Optional, List
 from telegram import Update
 from telegram.ext import ContextTypes
@@ -7,8 +8,10 @@ from telegram.error import BadRequest
 from app.services.llm_service import LLMService
 from app.services.conversation_memory import conversation_memory
 from app.services.plan_storage import plan_storage
+from app.services.file_storage import file_storage
 from app.services.follow_up_questions import follow_up_service
 from app.services.inline_keyboards import inline_keyboard_service
+from app.services.active_trip_manager import active_trip_manager
 
 logger = logging.getLogger(__name__)
 
@@ -475,6 +478,12 @@ class MessageHandlers:
                     query, context, user_name, chat_id
                 )
             
+            elif (query.data.startswith("confirm_plan_") or query.data.startswith("cancel_plan_") or 
+                  query.data.startswith("add_to_existing_") or query.data.startswith("create_new_")):
+                # User clicked plan confirmation button
+                await self._handle_plan_confirmation(update, context)
+                return  # Don't remove keyboard for confirmation buttons
+            
             # Try to remove the inline keyboard (optional)
             try:
                 await query.edit_message_reply_markup(reply_markup=None)
@@ -619,7 +628,7 @@ class MessageHandlers:
             )
 
     async def handle_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Handle text messages with LLM-generated responses"""
+        """Handle text messages with improved intent detection and confirmation flow"""
         message_text = update.message.text
         chat_type = update.effective_chat.type
         chat_id = update.effective_chat.id
@@ -662,76 +671,99 @@ class MessageHandlers:
         }
         
         try:
-            # Generate response WITHOUT follow-up questions (we'll add them separately)
-            response = await self.llm_service.generate_travel_response_without_followup(
-                message_text, llm_context, message_type
-            )
+            # Step 1: Check if this is travel planning related
+            is_travel_planning = await self._detect_travel_planning_intent(message_text, llm_context)
             
-            # Generate structured follow-up questions for inline keyboards
-            questions_data = await follow_up_service.generate_structured_follow_up_questions(
-                message_text, response, llm_context, max_questions=3
-            )
-            
-            # Create and send inline keyboard if we have questions
-            if questions_data:
-                keyboard = inline_keyboard_service.create_follow_up_keyboard(
-                    questions_data, chat_id, llm_context
+            if is_travel_planning:
+                # Step 2: Get current active trip and determine action
+                current_active_trip = active_trip_manager.get_active_trip(chat_id)
+                should_create_new, reason = active_trip_manager.should_create_new_trip(message_text, current_active_trip)
+                
+                # Step 3: Handle destination conflict confirmation
+                if not should_create_new and "目的地差异过大" in reason:
+                    # Send LLM response first
+                    response = await self.llm_service.generate_travel_response_without_followup(
+                        message_text, llm_context, message_type
+                    )
+                    await update.message.reply_text(response, parse_mode="Markdown")
+                    
+                    # Ask for confirmation about destination conflict
+                    confirmation_keyboard = self._create_destination_conflict_keyboard(chat_id)
+                    await update.message.reply_text(
+                        f"👉 {reason}\n\n"
+                        "要把新目的地加入现有行程吗？还是新建一个新的行程？",
+                        reply_markup=confirmation_keyboard,
+                        parse_mode="Markdown"
+                    )
+                    return
+                
+                # Step 4: Generate LLM response with active trip context
+                if current_active_trip:
+                    # Include current trip context in the prompt
+                    trip_context = f"当前活跃行程：{current_active_trip.title} - {current_active_trip.destination}"
+                    enhanced_message = f"{message_text}\n\n{trip_context}"
+                else:
+                    enhanced_message = message_text
+                
+                response = await self.llm_service.generate_travel_response_without_followup(
+                    enhanced_message, llm_context, message_type
                 )
                 
-                if keyboard:
-                    # If we have a main response, send it first, then the keyboard
-                    if response and response.strip():
-                        await update.message.reply_text(response, parse_mode="Markdown")
-                        follow_up_text = "💡 *你更倾向哪个方案？*"
-                        await update.message.reply_text(
-                            follow_up_text,
-                            reply_markup=keyboard,
-                            parse_mode="Markdown"
-                        )
+                # Step 5: Check if this response needs confirmation for plan updates
+                needs_confirmation = await self._needs_plan_confirmation(message_text, response, llm_context)
+                
+                if needs_confirmation:
+                    # Send LLM response first
+                    await update.message.reply_text(response, parse_mode="Markdown")
+                    
+                    # Then ask for confirmation with active trip context
+                    if should_create_new:
+                        confirmation_text = "📝 *是否创建新的行程？*"
                     else:
-                        # If no main response, send keyboard with a default message
-                        follow_up_text = "💡 *你更倾向哪个方案？*"
-                        await update.message.reply_text(
-                            follow_up_text,
-                            reply_markup=keyboard,
-                            parse_mode="Markdown"
-                        )
+                        confirmation_text = "📝 *是否將此行程更新寫入您的活跃行程？*"
+                    
+                    confirmation_keyboard = self._create_confirmation_keyboard(chat_id)
+                    await update.message.reply_text(
+                        confirmation_text,
+                        reply_markup=confirmation_keyboard,
+                        parse_mode="Markdown"
+                    )
+                else:
+                    # Regular travel planning response without confirmation
+                    await update.message.reply_text(response, parse_mode="Markdown")
             else:
-                # No follow-up questions, check if we should add custom buttons
-                if response and response.strip():
-                    # Check if this is a general travel query that could benefit from custom buttons
-                    if any(keyword in message_text.lower() for keyword in ["旅行", "旅游", "计划", "推荐", "帮助", "travel", "trip", "plan"]):
-                        # Add custom buttons for general travel assistance
-                        custom_keyboard = inline_keyboard_service.create_custom_buttons(
-                            chat_id, ["quick_flight", "book_hotel", "weather"]
-                        )
-                        
-                        if custom_keyboard:
+                # Step 4: Regular conversation (non-travel planning)
+                # Generate structured follow-up questions for inline keyboards
+                questions_data = await follow_up_service.generate_structured_follow_up_questions(
+                    message_text, response, llm_context, max_questions=3
+                )
+                
+                # Create and send inline keyboard if we have questions
+                if questions_data:
+                    keyboard = inline_keyboard_service.create_follow_up_keyboard(
+                        questions_data, chat_id, llm_context
+                    )
+                    
+                    if keyboard:
+                        if response and response.strip():
                             await update.message.reply_text(response, parse_mode="Markdown")
+                            follow_up_text = "💡 *你更倾向哪个方案？*"
                             await update.message.reply_text(
-                                "💡 *我还可以帮您：*",
-                                reply_markup=custom_keyboard,
+                                follow_up_text,
+                                reply_markup=keyboard,
                                 parse_mode="Markdown"
                             )
                         else:
-                            await update.message.reply_text(response, parse_mode="Markdown")
-                    
-                    # Check if this is a hotel query with destination - add hotel image
-                    elif any(keyword in message_text.lower() for keyword in ["酒店", "hotel", "住宿", "宾馆", "旅馆"]) and any(dest in message_text.lower() for dest in ["东京", "tokyo", "纽约", "new york", "巴黎", "paris", "伦敦", "london"]):
-                        await self._send_hotel_response_with_media(update, response, message_text, chat_id)
-                    else:
-                        await update.message.reply_text(response, parse_mode="Markdown")
+                            follow_up_text = "💡 *你更倾向哪个方案？*"
+                            await update.message.reply_text(
+                                follow_up_text,
+                                reply_markup=keyboard,
+                                parse_mode="Markdown"
+                            )
                 else:
-                    # No response generated, send a default message with custom buttons
-                    custom_keyboard = inline_keyboard_service.create_custom_buttons(
-                        chat_id, ["quick_flight", "book_hotel", "weather"]
-                    )
-                    
-                    if custom_keyboard:
-                        await update.message.reply_text(
-                            "🤔 我不太确定您想要什么帮助。让我为您提供一些选项：",
-                            reply_markup=custom_keyboard
-                        )
+                    # No follow-up questions, send regular response
+                    if response and response.strip():
+                        await update.message.reply_text(response, parse_mode="Markdown")
                     else:
                         await update.message.reply_text(
                             "🤔 我不太确定您想要什么帮助。请告诉我您需要什么，我会尽力协助您！"
@@ -926,6 +958,9 @@ class MessageHandlers:
                     parse_mode="Markdown"
                 )
             else:
+                # User selected a specific flight option - parse and store flight info
+                await self._parse_and_store_flight_info(query, value, user_choice, chat_id, user_name)
+                
                 # User selected a specific flight option
                 response = await self.llm_service.generate_travel_response_without_followup(
                     f"用户选择了{value}，请提供该方案的详细信息、预订建议和后续步骤", llm_context, "text"
@@ -1154,3 +1189,997 @@ class MessageHandlers:
         except Exception as e:
             logger.error(f"Error checking bot mention: {e}")
             return False
+    
+    async def _detect_travel_planning_intent(self, message_text: str, llm_context: dict) -> bool:
+        """Detect if the message is related to travel planning"""
+        try:
+            # Use LLM to detect travel planning intent
+            intent_prompt = f"""
+請分析以下用戶消息是否與旅行規劃相關：
+
+用戶消息：{message_text}
+
+請判斷是否包含以下旅行規劃相關內容：
+1. 目的地提及（如：去東京、到巴黎、visit Tokyo等）
+2. 時間參考（如：3天、5天、weekend trip等）
+3. 規劃動詞（如：規劃、計劃、plan、organize等）
+4. 旅行元素（如：行程、景點、酒店、機票、itinerary等）
+5. 旅行相關問題（如：什麼時候、怎麼去、住哪裡等）
+
+如果包含任何上述內容，請回答 "YES"，否則回答 "NO"。
+
+只回答 YES 或 NO。
+"""
+            
+            response = await self.llm_service.generate_travel_response(intent_prompt, llm_context)
+            return "YES" in response.upper()
+            
+        except Exception as e:
+            logger.error(f"Error detecting travel planning intent: {e}")
+            # Fallback to keyword detection
+            travel_keywords = [
+                "旅行", "旅游", "計劃", "規劃", "行程", "景點", "酒店", "機票", "住宿",
+                "travel", "trip", "plan", "itinerary", "hotel", "flight", "destination",
+                "去", "到", "visit", "go to", "3天", "5天", "days", "weekend"
+            ]
+            return any(keyword in message_text.lower() for keyword in travel_keywords)
+    
+    async def _needs_plan_confirmation(self, message_text: str, response: str, llm_context: dict) -> bool:
+        """Check if this message needs plan confirmation"""
+        try:
+            # Use LLM to detect if this is a plan update that needs confirmation
+            confirmation_prompt = f"""
+請分析以下對話是否包含需要確認寫入行程單的內容：
+
+用戶消息：{message_text}
+Bot回復：{response}
+
+需要確認的情況包括：
+1. 酒店推薦或預訂
+2. 機票推薦或預訂
+3. 景點推薦或行程安排
+4. 整個行程的調整或更新
+5. 具體的行程細節（時間、地點、活動等）
+
+如果包含上述任何內容，請回答 "YES"，否則回答 "NO"。
+
+只回答 YES 或 NO。
+"""
+            
+            confirmation_response = await self.llm_service.generate_travel_response(confirmation_prompt, llm_context)
+            return "YES" in confirmation_response.upper()
+            
+        except Exception as e:
+            logger.error(f"Error checking plan confirmation need: {e}")
+            # Fallback to keyword detection
+            confirmation_keywords = [
+                "酒店", "hotel", "住宿", "機票", "flight", "航班", "景點", "attraction",
+                "行程", "itinerary", "安排", "schedule", "推薦", "recommend"
+            ]
+            return any(keyword in message_text.lower() or keyword in response.lower() for keyword in confirmation_keywords)
+    
+    def _create_confirmation_keyboard(self, chat_id: int):
+        """Create confirmation keyboard for plan updates"""
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        
+        keyboard = [
+            [
+                InlineKeyboardButton("✅ 確認寫入行程", callback_data=f"confirm_plan_{chat_id}"),
+                InlineKeyboardButton("❌ 取消", callback_data=f"cancel_plan_{chat_id}")
+            ]
+        ]
+        return InlineKeyboardMarkup(keyboard)
+    
+    def _create_destination_conflict_keyboard(self, chat_id: int):
+        """Create keyboard for destination conflict confirmation"""
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        
+        keyboard = [
+            [
+                InlineKeyboardButton("➕ 加入现有行程", callback_data=f"add_to_existing_{chat_id}"),
+                InlineKeyboardButton("🆕 新建行程", callback_data=f"create_new_{chat_id}")
+            ],
+            [
+                InlineKeyboardButton("❌ 取消", callback_data=f"cancel_plan_{chat_id}")
+            ]
+        ]
+        return InlineKeyboardMarkup(keyboard)
+    
+    async def _handle_plan_confirmation(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle plan confirmation callback"""
+        query = update.callback_query
+        
+        # Answer the callback query immediately to prevent timeout
+        try:
+            await query.answer()
+        except Exception as e:
+            logger.error(f"Failed to answer callback query: {e}")
+            return
+        
+        chat_id = update.effective_chat.id
+        user_name = update.effective_user.first_name or "User"
+        data = query.data
+        
+        if data.startswith("confirm_plan_"):
+            # User confirmed - show processing message first
+            try:
+                await query.edit_message_text(
+                    "⏳ *正在處理您的行程...*\n\n"
+                    "請稍候，我正在生成結構化數據並寫入數據庫。",
+                    parse_mode="Markdown"
+                )
+            except Exception as e:
+                logger.error(f"Failed to edit message: {e}")
+                # Send new message instead if edit fails
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text="⏳ *正在處理您的行程...*\n\n請稍候，我正在生成結構化數據並寫入數據庫。",
+                    parse_mode="Markdown"
+                )
+            
+            # Process the plan update
+            await self._process_plan_update(chat_id, context, user_name, should_create_new=False)
+            
+        elif data.startswith("add_to_existing_"):
+            # User chose to add to existing trip
+            try:
+                await query.edit_message_text(
+                    "⏳ *正在更新您的活跃行程...*\n\n"
+                    "請稍候，我正在將新內容添加到現有行程中。",
+                    parse_mode="Markdown"
+                )
+            except Exception as e:
+                logger.error(f"Failed to edit message: {e}")
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text="⏳ *正在更新您的活跃行程...*\n\n請稍候，我正在將新內容添加到現有行程中。",
+                    parse_mode="Markdown"
+                )
+            
+            # Process the plan update (add to existing)
+            await self._process_plan_update(chat_id, context, user_name, should_create_new=False)
+            
+        elif data.startswith("create_new_"):
+            # User chose to create new trip
+            try:
+                await query.edit_message_text(
+                    "⏳ *正在創建新的行程...*\n\n"
+                    "請稍候，我正在創建新行程並歸檔舊行程。",
+                    parse_mode="Markdown"
+                )
+            except Exception as e:
+                logger.error(f"Failed to edit message: {e}")
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text="⏳ *正在創建新的行程...*\n\n請稍候，我正在創建新行程並歸檔舊行程。",
+                    parse_mode="Markdown"
+                )
+            
+            # Process the plan update (create new)
+            await self._process_plan_update(chat_id, context, user_name, should_create_new=True)
+                
+        elif data.startswith("cancel_plan_"):
+            await query.edit_message_text("❌ 已取消寫入行程。")
+    
+    async def _process_plan_update(self, chat_id: int, context: ContextTypes.DEFAULT_TYPE, user_name: str, should_create_new: bool):
+        """Process plan update using active trip manager"""
+        try:
+            # Get recent conversation for context
+            recent_messages = conversation_memory.get_recent_context(chat_id, max_messages=10)
+            
+            # Get the latest LLM natural language response
+            latest_llm_response = self._get_latest_llm_response(chat_id)
+            
+            if not latest_llm_response:
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text="❌ 未找到LLM回复，無法生成行程數據。"
+                )
+                return
+            
+            # Convert natural language to structured JSON
+            structured_plan = await self._format_to_json(latest_llm_response, chat_id)
+            
+            if structured_plan:
+                # Convert to TravelPlan object
+                from app.models.travel_plan import TravelPlan, DayItinerary, Activity, ActivityType, Transportation
+                from datetime import datetime, timezone
+                
+                # Convert JSON data to TravelPlan object
+                itinerary = []
+                for day_data in structured_plan.get("itinerary", []):
+                    activities = []
+                    for activity_data in day_data.get("activities", []):
+                        # Map activity type
+                        activity_type = ActivityType.SIGHTSEEING
+                        type_mapping = {
+                            "sightseeing": ActivityType.SIGHTSEEING,
+                            "food": ActivityType.FOOD,
+                            "shopping": ActivityType.SHOPPING,
+                            "cultural": ActivityType.CULTURAL,
+                            "relaxation": ActivityType.RELAXATION
+                        }
+                        activity_type = type_mapping.get(activity_data.get("type", "sightseeing"), ActivityType.SIGHTSEEING)
+                        
+                        activity = Activity(
+                            name=activity_data.get("name", ""),
+                            type=activity_type,
+                            location=activity_data.get("location", "待定"),
+                            duration=activity_data.get("duration", "待定"),
+                            cost=activity_data.get("cost", "待定"),
+                            description=activity_data.get("description", ""),
+                            tips=activity_data.get("tips", ""),
+                            booking_required=activity_data.get("booking_required", False)
+                        )
+                        activities.append(activity)
+                    
+                    # Convert meals to string list
+                    meals = []
+                    for meal in day_data.get("meals", []):
+                        if isinstance(meal, dict):
+                            meals.append(meal.get("name", "未命名餐食"))
+                        else:
+                            meals.append(str(meal))
+                    
+                    # Convert transportation to Transportation objects
+                    transportation_objects = []
+                    for transport in day_data.get("transportation", []):
+                        if isinstance(transport, dict):
+                            transport_obj = Transportation(
+                                method=transport.get("type", "未知"),
+                                from_location=transport.get("from_location", "待定"),
+                                to_location=transport.get("to_location", "待定"),
+                                cost=transport.get("cost", "待定"),
+                                duration=transport.get("duration", "待定"),
+                                notes=transport.get("details", transport.get("notes", ""))
+                            )
+                            transportation_objects.append(transport_obj)
+                    
+                    day_itinerary = DayItinerary(
+                        day=day_data.get("day", 1),
+                        theme=day_data.get("theme", f"第{day_data.get('day', 1)}天行程"),
+                        activities=activities,
+                        meals=meals,
+                        transportation=transportation_objects,
+                        estimated_cost=day_data.get("estimated_cost", "待定"),
+                        tips=day_data.get("tips", "")
+                    )
+                    itinerary.append(day_itinerary)
+                
+                # Create TravelPlan object
+                import time
+                travel_plan = TravelPlan(
+                    id=structured_plan.get("id", f"trip_{chat_id}_{int(time.time())}"),
+                    chat_id=chat_id,
+                    title=structured_plan.get("title", "新行程"),
+                    destination=structured_plan.get("destination", "待定"),
+                    duration=structured_plan.get("duration", "待定"),
+                    travel_type=structured_plan.get("travel_type", "couple"),
+                    budget_level=structured_plan.get("budget_level", "moderate"),
+                    overview=structured_plan.get("overview", ""),
+                    itinerary=itinerary,
+                    total_budget_estimate=structured_plan.get("total_budget_estimate", "待定"),
+                    created_by=structured_plan.get("created_by", "user"),
+                    created_at=datetime.fromisoformat(structured_plan.get("created_at", datetime.now(timezone.utc).isoformat())),
+                    updated_at=datetime.fromisoformat(structured_plan.get("updated_at", datetime.now(timezone.utc).isoformat()))
+                )
+                
+                # Use active trip manager to save/update
+                if should_create_new:
+                    plan_id = active_trip_manager.create_new_active_trip(chat_id, travel_plan)
+                    action_text = "创建新行程"
+                else:
+                    plan_id = active_trip_manager.update_active_trip(chat_id, travel_plan)
+                    action_text = "更新活跃行程"
+                
+                if plan_id:
+                    # Send success message
+                    trip_link = f"http://localhost:8000/trip/{plan_id}"
+                    await context.bot.send_message(
+                        chat_id=chat_id,
+                        text=f"✅ *{action_text}成功！*\n\n"
+                        f"🌐 **查看您的行程：**\n`{trip_link}`\n\n"
+                        f"📋 **行程詳情：**\n"
+                        f"• 標題：{travel_plan.title}\n"
+                        f"• 目的地：{travel_plan.destination}\n"
+                        f"• 天數：{travel_plan.duration}\n\n"
+                        f"您可以隨時查看和修改您的行程安排。",
+                        parse_mode="Markdown"
+                    )
+                else:
+                    await context.bot.send_message(
+                        chat_id=chat_id,
+                        text=f"❌ {action_text}失敗，請重試。"
+                    )
+            else:
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text="❌ 生成行程數據時出現錯誤，請重試。"
+                )
+                
+        except Exception as e:
+            logger.error(f"Error processing plan update: {e}")
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="❌ 處理行程時出現錯誤，請重試。"
+            )
+    
+    async def _format_to_json(self, natural_language_response: str, chat_id: int) -> dict:
+        """Convert natural language response to structured JSON format"""
+        try:
+            # Generate unique ID
+            import time
+            unique_id = f"trip_{chat_id}_{int(time.time())}"
+            
+            format_prompt = f"""
+請將以下自然語言行程描述轉換為結構化的JSON格式。
+
+重要提示：
+1. 請仔細提取所有具體的景點名稱、餐廳名稱、購物地點等POI信息
+2. 對於每個活動，請提供具體的名稱和位置信息
+3. 如果是更新現有行程，請保持原有的詳細信息並添加新的內容
+
+自然語言描述：
+{natural_language_response}
+
+請按照以下JSON格式輸出：
+{{
+  "id": "{unique_id}",
+  "title": "行程標題",
+  "destination": "目的地",
+  "duration": "行程天數",
+  "travel_type": "solo/couple/family/group/business",
+  "budget_level": "moderate/luxury/unlimited",
+  "overview": "行程概述",
+  "itinerary": [
+    {{
+      "day": 1,
+      "theme": "第一天主題",
+      "activities": [
+        {{
+          "name": "具體景點/活動名稱（如：東京迪士尼樂園、澀谷109購物中心）",
+          "type": "sightseeing/food/shopping/cultural/relaxation/transportation",
+          "location": "具體地址或區域（如：東京迪士尼樂園、澀谷區）",
+          "duration": "時間段（如：上午、下午、9:00-17:00）",
+          "cost": "具體費用（如：600元/人、免費）",
+          "description": "詳細描述和活動內容",
+          "tips": "實用小貼士",
+          "booking_required": true/false
+        }}
+      ],
+      "meals": [],
+      "transportation": [],
+      "estimated_cost": "預估費用",
+      "tips": "當天小貼士"
+    }}
+  ],
+  "total_budget_estimate": "總預算預估",
+  "created_at": "2024-01-01T00:00:00Z",
+  "updated_at": "2024-01-01T00:00:00Z"
+}}
+
+請確保：
+- 每個活動都有具體的名稱（不要使用"東京遊玩活動"這樣的通用描述）
+- 位置信息要具體（如"東京迪士尼樂園"而不是"東京、箱根、河口湖"）
+- 提取所有提到的景點、餐廳、購物地點等POI
+
+請只返回JSON格式，不要包含其他文字。
+"""
+            
+            response = await self.llm_service.generate_travel_response(format_prompt, {"chat_id": chat_id})
+            
+            # Debug: Print the raw LLM response
+            logger.info(f"Raw LLM response for JSON formatting: {response}")
+            print(f"DEBUG - Raw LLM response: {response}")
+            
+            # Parse JSON response using JSONParser
+            from app.utils.json_parser import JSONParser
+            structured_data = JSONParser.parse(response)
+            
+            logger.info(f"Parsed structured data: {structured_data}")
+            print(f"DEBUG - Parsed data: {structured_data}")
+            
+            # Add timestamps
+            from datetime import datetime, timezone
+            current_time = datetime.now(timezone.utc).isoformat()
+            structured_data["created_at"] = current_time
+            structured_data["updated_at"] = current_time
+            
+            return structured_data
+            
+        except Exception as e:
+            logger.error(f"Error formatting to JSON: {e}")
+            return None
+
+    def _get_latest_llm_response(self, chat_id: int) -> str:
+        """Get the latest LLM response from conversation memory"""
+        try:
+            # Get recent messages from conversation memory (returns ConversationMessage objects)
+            recent_messages = conversation_memory.get_conversation_history(chat_id, max_messages=20)
+            
+            # Find the latest message from the assistant (LLM response)
+            for message in reversed(recent_messages):
+                if message.role == 'assistant':
+                    return message.content
+            
+            return ""
+        except Exception as e:
+            logger.error(f"Error getting latest LLM response: {e}")
+            return ""
+
+    
+    async def _save_plan_to_database(self, plan_data: dict, chat_id: int) -> bool:
+        """Save structured plan data to database and return success status"""
+        try:
+            from app.models.travel_plan import TravelPlan, DayItinerary, Activity, ActivityType, Transportation
+            from datetime import datetime, timezone
+            
+            # Check for duplicate plans (same destination within 30 days)
+            destination = plan_data.get("destination", "").lower()
+            if destination:
+                existing_plans = file_storage.get_chat_plans(chat_id)
+                for plan_summary in existing_plans:
+                    # Normalize destination for comparison (handle different separators)
+                    existing_dest = plan_summary.destination.lower()
+                    # Replace different separators with a common one for comparison
+                    normalized_dest = destination.replace('、', ',').replace('，', ',').replace(' ', '')
+                    normalized_existing = existing_dest.replace('、', ',').replace('，', ',').replace(' ', '')
+                    
+                    if normalized_existing == normalized_dest:
+                        # Check if plan was created within last 30 days
+                        try:
+                            plan_created = plan_summary.created_at
+                            if plan_created.tzinfo is None:
+                                plan_created = plan_created.replace(tzinfo=timezone.utc)
+                            days_diff = (datetime.now(timezone.utc) - plan_created).days
+                            if days_diff <= 30:
+                                # Instead of skipping, update the existing plan
+                                logger.info(f"Duplicate plan found for destination {destination}, updating existing plan")
+                                return await self._update_existing_plan(plan_data, plan_summary.id, chat_id)
+                        except Exception as e:
+                            logger.error(f"Error checking plan date: {e}")
+                            continue
+            
+            # Convert JSON data to TravelPlan object
+            itinerary = []
+            for day_data in plan_data.get("itinerary", []):
+                activities = []
+                for activity_data in day_data.get("activities", []):
+                    # Map activity type
+                    activity_type = ActivityType.SIGHTSEEING
+                    type_mapping = {
+                        "sightseeing": ActivityType.SIGHTSEEING,
+                        "food": ActivityType.FOOD,
+                        "shopping": ActivityType.SHOPPING,
+                        "cultural": ActivityType.CULTURAL,
+                        "relaxation": ActivityType.RELAXATION
+                    }
+                    activity_type = type_mapping.get(activity_data.get("type", "sightseeing"), ActivityType.SIGHTSEEING)
+                    
+                    activity = Activity(
+                        name=activity_data.get("name", ""),
+                        type=activity_type,
+                        location=activity_data.get("location", "待定"),
+                        duration=activity_data.get("duration", "待定"),
+                        cost=activity_data.get("cost", "待定"),
+                        description=activity_data.get("description", ""),
+                        tips=activity_data.get("tips", ""),
+                        booking_required=activity_data.get("booking_required", False)
+                    )
+                    activities.append(activity)
+                
+                # Convert meals to string list
+                meals = []
+                for meal in day_data.get("meals", []):
+                    if isinstance(meal, dict):
+                        meals.append(meal.get("name", "未命名餐食"))
+                    else:
+                        meals.append(str(meal))
+                
+                # Convert transportation to Transportation objects
+                transportation_objects = []
+                for transport in day_data.get("transportation", []):
+                    if isinstance(transport, dict):
+                        transport_obj = Transportation(
+                            method=transport.get("type", "未知"),
+                            from_location=transport.get("from_location", "待定"),
+                            to_location=transport.get("to_location", "待定"),
+                            cost=transport.get("cost", "待定"),
+                            duration=transport.get("duration", "待定"),
+                            notes=transport.get("details", transport.get("notes", ""))
+                        )
+                        transportation_objects.append(transport_obj)
+                
+                day_itinerary = DayItinerary(
+                    day=day_data.get("day", 1),
+                    theme=day_data.get("theme", f"第{day_data.get('day', 1)}天行程"),
+                    activities=activities,
+                    meals=meals,
+                    transportation=transportation_objects,
+                    estimated_cost=day_data.get("estimated_cost", "待定"),
+                    tips=day_data.get("tips", "")
+                )
+                itinerary.append(day_itinerary)
+            
+            # Create TravelPlan object
+            import time
+            travel_plan = TravelPlan(
+                id=plan_data.get("id", f"trip_{chat_id}_{int(time.time())}"),
+                chat_id=chat_id,
+                title=plan_data.get("title", "新行程"),
+                destination=plan_data.get("destination", "待定"),
+                duration=plan_data.get("duration", "待定"),
+                travel_type=plan_data.get("travel_type", "couple"),
+                budget_level=plan_data.get("budget_level", "moderate"),
+                overview=plan_data.get("overview", ""),
+                itinerary=itinerary,
+                total_budget_estimate=plan_data.get("total_budget_estimate", "待定"),
+                created_by=plan_data.get("created_by", "user"),
+                created_at=datetime.fromisoformat(plan_data.get("created_at", datetime.now(timezone.utc).isoformat())),
+                updated_at=datetime.fromisoformat(plan_data.get("updated_at", datetime.now(timezone.utc).isoformat()))
+            )
+            
+            # Save to storage
+            plan_storage.save_plan(travel_plan)
+            file_storage.save_plan(travel_plan)
+            
+            logger.info(f"Successfully saved structured plan {travel_plan.id} to database")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error saving plan to database: {e}")
+            import traceback
+            logger.error(f"Traceback: {traceback.format_exc()}")
+            return False
+    
+    async def _update_existing_plan(self, plan_data: dict, existing_plan_id: str, chat_id: int) -> bool:
+        """Update an existing plan with new data"""
+        try:
+            from app.models.travel_plan import TravelPlan, DayItinerary, Activity, ActivityType, Transportation
+            from datetime import datetime, timezone
+            
+            # Get the existing plan
+            existing_plan = file_storage.get_plan(existing_plan_id)
+            if not existing_plan:
+                logger.error(f"Existing plan {existing_plan_id} not found")
+                return False
+            
+            # Convert new JSON data to TravelPlan object (same logic as _save_plan_to_database)
+            itinerary = []
+            for day_data in plan_data.get("itinerary", []):
+                activities = []
+                for activity_data in day_data.get("activities", []):
+                    # Map activity type
+                    activity_type = ActivityType.SIGHTSEEING
+                    type_mapping = {
+                        "sightseeing": ActivityType.SIGHTSEEING,
+                        "food": ActivityType.FOOD,
+                        "shopping": ActivityType.SHOPPING,
+                        "cultural": ActivityType.CULTURAL,
+                        "relaxation": ActivityType.RELAXATION,
+                        "transportation": ActivityType.SIGHTSEEING  # Map transportation to sightseeing
+                    }
+                    activity_type = type_mapping.get(activity_data.get("type", "sightseeing"), ActivityType.SIGHTSEEING)
+                    
+                    activity = Activity(
+                        name=activity_data.get("name", ""),
+                        type=activity_type,
+                        location=activity_data.get("location", "待定"),
+                        duration=activity_data.get("duration", "待定"),
+                        cost=activity_data.get("cost", "待定"),
+                        description=activity_data.get("description", ""),
+                        tips=activity_data.get("tips", ""),
+                        booking_required=activity_data.get("booking_required", False)
+                    )
+                    activities.append(activity)
+                
+                # Convert meals to string list
+                meals = []
+                for meal in day_data.get("meals", []):
+                    if isinstance(meal, dict):
+                        meals.append(meal.get("name", "未命名餐食"))
+                    else:
+                        meals.append(str(meal))
+                
+                # Convert transportation to Transportation objects
+                transportation_objects = []
+                for transport in day_data.get("transportation", []):
+                    if isinstance(transport, dict):
+                        transport_obj = Transportation(
+                            method=transport.get("type", "未知"),
+                            from_location=transport.get("from_location", "待定"),
+                            to_location=transport.get("to_location", "待定"),
+                            cost=transport.get("cost", "待定"),
+                            duration=transport.get("duration", "待定"),
+                            notes=transport.get("details", transport.get("notes", ""))
+                        )
+                        transportation_objects.append(transport_obj)
+                
+                day_itinerary = DayItinerary(
+                    day=day_data.get("day", 1),
+                    theme=day_data.get("theme", f"第{day_data.get('day', 1)}天行程"),
+                    activities=activities,
+                    meals=meals,
+                    transportation=transportation_objects,
+                    estimated_cost=day_data.get("estimated_cost", "待定"),
+                    tips=day_data.get("tips", "")
+                )
+                itinerary.append(day_itinerary)
+            
+            # Create updated TravelPlan object
+            updated_plan = TravelPlan(
+                id=existing_plan_id,  # Keep the same ID
+                title=plan_data.get("title", existing_plan.title),
+                destination=plan_data.get("destination", existing_plan.destination),
+                duration=plan_data.get("duration", existing_plan.duration),
+                travel_dates=plan_data.get("travel_dates", existing_plan.travel_dates),
+                travel_type=existing_plan.travel_type,  # Keep existing type
+                budget_level=existing_plan.budget_level,  # Keep existing budget level
+                group_size=existing_plan.group_size,  # Keep existing group size
+                overview=plan_data.get("overview", existing_plan.overview),
+                accommodations=existing_plan.accommodations,  # Keep existing accommodations
+                itinerary=itinerary,  # Use new itinerary
+                total_budget_estimate=plan_data.get("total_budget_estimate", existing_plan.total_budget_estimate),
+                packing_list=existing_plan.packing_list,  # Keep existing packing list
+                local_tips=existing_plan.local_tips,  # Keep existing local tips
+                emergency_info=existing_plan.emergency_info,  # Keep existing emergency info
+                created_at=existing_plan.created_at,  # Keep original creation date
+                created_by=existing_plan.created_by,  # Keep original creator
+                chat_id=existing_plan.chat_id,  # Keep original chat_id
+                version=existing_plan.version + 1,  # Increment version
+                tags=existing_plan.tags  # Keep existing tags
+            )
+            
+            # Update the plan in storage
+            file_storage.plans[existing_plan_id] = updated_plan
+            
+            logger.info(f"Successfully updated plan {existing_plan_id} for chat {chat_id}")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error updating existing plan: {e}")
+            return False
+    
+    async def _parse_llm_response_with_llm(self, llm_response: str) -> list:
+        """Use LLM to parse natural language response into structured itinerary data"""
+        try:
+            from app.models.travel_plan import DayItinerary, Activity, ActivityType
+            
+            # Create a prompt asking LLM to parse the natural language response
+            parse_prompt = f"""
+請將以下自然語言行程描述解析為結構化的JSON格式。
+
+行程描述：
+{llm_response}
+
+請按照以下JSON格式輸出，每個活動包含：
+- name: 活動名稱
+- type: 活動類型 (sightseeing/food/shopping/cultural/relaxation)
+- location: 地點
+- duration: 時間段 (上午/中午/下午/晚上)
+- cost: 費用 (如果知道)
+- description: 詳細描述
+- tips: 小貼士
+- booking_required: 是否需要預訂
+
+格式示例：
+{{
+  "days": [
+    {{
+      "day": 1,
+      "theme": "第一天主題",
+      "activities": [
+        {{
+          "name": "活動名稱",
+          "type": "sightseeing",
+          "location": "地點",
+          "duration": "上午",
+          "cost": "待定",
+          "description": "詳細描述",
+          "tips": "小貼士",
+          "booking_required": false
+        }}
+      ]
+    }}
+  ]
+}}
+
+請只返回JSON格式，不要包含其他文字。
+"""
+            
+            # Get structured response from LLM
+            structured_response = await self.llm_service.generate_response(parse_prompt, use_follow_up=False)
+            
+            # Parse JSON response
+            import json
+            try:
+                structured_data = json.loads(structured_response.strip())
+                
+                # Convert to DayItinerary objects
+                itinerary = []
+                for day_data in structured_data.get("days", []):
+                    activities = []
+                    for activity_data in day_data.get("activities", []):
+                        # Map activity type
+                        activity_type = ActivityType.SIGHTSEEING
+                        type_mapping = {
+                            "sightseeing": ActivityType.SIGHTSEEING,
+                            "food": ActivityType.FOOD,
+                            "shopping": ActivityType.SHOPPING,
+                            "cultural": ActivityType.CULTURAL,
+                            "relaxation": ActivityType.RELAXATION
+                        }
+                        activity_type = type_mapping.get(activity_data.get("type", "sightseeing"), ActivityType.SIGHTSEEING)
+                        
+                        activity = Activity(
+                            name=activity_data.get("name", ""),
+                            type=activity_type,
+                            location=activity_data.get("location", "待定"),
+                            duration=activity_data.get("duration", "待定"),
+                            cost=activity_data.get("cost", "待定"),
+                            description=activity_data.get("description", ""),
+                            tips=activity_data.get("tips", ""),
+                            booking_required=activity_data.get("booking_required", False)
+                        )
+                        activities.append(activity)
+                    
+                    day_itinerary = DayItinerary(
+                        day=day_data.get("day", 1),
+                        theme=day_data.get("theme", f"第{day_data.get('day', 1)}天行程"),
+                        activities=activities,
+                        meals=[],
+                        transportation=[],
+                        estimated_cost="待定",
+                        tips=""
+                    )
+                    itinerary.append(day_itinerary)
+                
+                return itinerary
+                
+            except json.JSONDecodeError as e:
+                logger.error(f"Failed to parse LLM JSON response: {e}")
+                logger.error(f"LLM response: {structured_response}")
+                return []
+                
+        except Exception as e:
+            logger.error(f"Error parsing LLM response with LLM: {e}")
+            import traceback
+            logger.error(f"Traceback: {traceback.format_exc()}")
+            return []
+
+    async def _parse_and_store_flight_info(self, query, value: str, user_choice: str, chat_id: int, user_name: str):
+        """Parse flight information from user choice and store it in trip data"""
+        try:
+            logger.info(f"Parsing flight info for choice: {value}, user_choice: {user_choice}")
+            
+            # Get the original message text that contains flight options
+            original_text = query.message.text
+            logger.info(f"Original message text: {original_text}")
+            
+            # Parse flight information from the original message
+            flight_info = self._extract_flight_info_from_text(original_text, value)
+            
+            if flight_info:
+                # Get current active trip
+                active_plan_id = file_storage.get_active_plan(chat_id)
+                if active_plan_id:
+                    # Load current trip data
+                    trip_data = file_storage.get_plan(active_plan_id)
+                    if trip_data:
+                        # Update trip data with flight information
+                        updated_trip = self._update_trip_with_flight_info(trip_data, flight_info)
+                        
+                        # Save updated trip
+                        file_storage.save_plan(active_plan_id, updated_trip)
+                        logger.info(f"Updated trip {active_plan_id} with flight info: {flight_info}")
+                        
+                        # Send confirmation message
+                        await query.message.reply_text(
+                            f"✅ 已成功将{value}的航班信息添加到您的行程中！\n\n"
+                            f"📋 航班详情：\n"
+                            f"• 去程：{flight_info.get('outbound', {}).get('flight_number', 'N/A')}\n"
+                            f"• 回程：{flight_info.get('return', {}).get('flight_number', 'N/A')}\n\n"
+                            f"🌐 查看完整行程：http://localhost:8000/trip/{active_plan_id}"
+                        )
+                    else:
+                        logger.error(f"Could not load trip data for {active_plan_id}")
+                else:
+                    logger.error(f"No active plan found for chat_id {chat_id}")
+            else:
+                logger.warning(f"Could not extract flight info from text for choice: {value}")
+                
+        except Exception as e:
+            logger.error(f"Error parsing and storing flight info: {e}")
+            import traceback
+            logger.error(f"Traceback: {traceback.format_exc()}")
+
+    def _extract_flight_info_from_text(self, text: str, selected_choice: str) -> dict:
+        """Extract flight information from the original message text based on selected choice"""
+        try:
+            import re
+            
+            # Look for the selected choice pattern - support both formats
+            # Format 1: "方案A｜中国东方航空：直飞，方便快捷"
+            choice_pattern1 = rf"{selected_choice}｜(.*?)(?=\n\n方案|$)"
+            # Format 2: "方案A | 全日空 (ANA) 舒适的航空公司"
+            choice_pattern2 = rf"{selected_choice}\s*\|\s*(.*?)(?=\n\n方案|$)"
+            
+            choice_match = re.search(choice_pattern1, text, re.DOTALL) or re.search(choice_pattern2, text, re.DOTALL)
+            
+            if not choice_match:
+                logger.warning(f"Could not find choice pattern for {selected_choice}")
+                return {}
+            
+            # Extract the content after the choice
+            choice_content = choice_match.group(1)
+            logger.info(f"Choice content: {choice_content}")
+            
+            # Parse flight segments
+            flight_info = {
+                'outbound': {},
+                'return': {}
+            }
+            
+            # Look for outbound flight pattern - support both formats
+            # Format 1: 去程：MU 501 (上海浦东国际机场（PVG） 09:00 → 大阪关西国际机场（KIX） 12:40)
+            outbound_pattern1 = r'去程[：:]\s*([A-Z]{2}\s*\d{3,4})\s*\(([^（]+)（([A-Z]{3})）\s*(\d{1,2}:\d{2})\s*→\s*([^（]+)（([A-Z]{3})）\s*(\d{1,2}:\d{2})\)'
+            # Format 2: - 去程10月1日: NH 968 上海浦东国际机场 (PVG) 10:20 → 东京羽田机场 (HND) 14:00
+            outbound_pattern2 = r'去程\d+月\d+日[：:]\s*([A-Z]{2}\s*\d{3,4})\s*([^(]+)\s*\(([A-Z]{3})\)\s*(\d{1,2}:\d{2})\s*→\s*([^(]+)\s*\(([A-Z]{3})\)\s*(\d{1,2}:\d{2})'
+            
+            outbound_match = re.search(outbound_pattern1, choice_content) or re.search(outbound_pattern2, choice_content)
+            
+            if outbound_match:
+                if re.search(outbound_pattern1, choice_content):
+                    # Format 1
+                    flight_info['outbound'] = {
+                        'flight_number': outbound_match.group(1),
+                        'departure_airport': outbound_match.group(2).strip(),
+                        'departure_code': outbound_match.group(3),
+                        'departure_time': outbound_match.group(4),
+                        'arrival_airport': outbound_match.group(5).strip(),
+                        'arrival_code': outbound_match.group(6),
+                        'arrival_time': outbound_match.group(7)
+                    }
+                else:
+                    # Format 2
+                    flight_info['outbound'] = {
+                        'flight_number': outbound_match.group(1),
+                        'departure_airport': outbound_match.group(2).strip(),
+                        'departure_code': outbound_match.group(3),
+                        'departure_time': outbound_match.group(4),
+                        'arrival_airport': outbound_match.group(5).strip(),
+                        'arrival_code': outbound_match.group(6),
+                        'arrival_time': outbound_match.group(7)
+                    }
+            
+            # Look for return flight pattern - support both formats
+            # Format 1: 回程：MU 502 (大阪关西国际机场（KIX） 19:15 → 上海浦东国际机场（PVG） 22:00)
+            return_pattern1 = r'回程[：:]\s*([A-Z]{2}\s*\d{3,4})\s*\(([^（]+)（([A-Z]{3})）\s*(\d{1,2}:\d{2})\s*→\s*([^（]+)（([A-Z]{3})）\s*(\d{1,2}:\d{2})\)'
+            # Format 2: - 回程10月5日: NH 969 东京羽田机场 (HND) 17:00 → 上海浦东国际机场 (PVG) 20:15
+            return_pattern2 = r'回程\d+月\d+日[：:]\s*([A-Z]{2}\s*\d{3,4})\s*([^(]+)\s*\(([A-Z]{3})\)\s*(\d{1,2}:\d{2})\s*→\s*([^(]+)\s*\(([A-Z]{3})\)\s*(\d{1,2}:\d{2})'
+            
+            return_match = re.search(return_pattern1, choice_content) or re.search(return_pattern2, choice_content)
+            
+            if return_match:
+                if re.search(return_pattern1, choice_content):
+                    # Format 1
+                    flight_info['return'] = {
+                        'flight_number': return_match.group(1),
+                        'departure_airport': return_match.group(2).strip(),
+                        'departure_code': return_match.group(3),
+                        'departure_time': return_match.group(4),
+                        'arrival_airport': return_match.group(5).strip(),
+                        'arrival_code': return_match.group(6),
+                        'arrival_time': return_match.group(7)
+                    }
+                else:
+                    # Format 2
+                    flight_info['return'] = {
+                        'flight_number': return_match.group(1),
+                        'departure_airport': return_match.group(2).strip(),
+                        'departure_code': return_match.group(3),
+                        'departure_time': return_match.group(4),
+                        'arrival_airport': return_match.group(5).strip(),
+                        'arrival_code': return_match.group(6),
+                        'arrival_time': return_match.group(7)
+                    }
+            
+            logger.info(f"Extracted flight info: {flight_info}")
+            return flight_info
+            
+        except Exception as e:
+            logger.error(f"Error extracting flight info: {e}")
+            return {}
+
+    def _update_trip_with_flight_info(self, trip_data: dict, flight_info: dict) -> dict:
+        """Update trip data with flight information"""
+        try:
+            # Update departure_info with flight details
+            if 'departure_info' not in trip_data:
+                trip_data['departure_info'] = {}
+            
+            # Add flight information to departure_info
+            trip_data['departure_info']['flight_info'] = flight_info
+            
+            # Update category_views with transportation information
+            if 'category_views' not in trip_data:
+                trip_data['category_views'] = {}
+            if 'transportation' not in trip_data['category_views']:
+                trip_data['category_views']['transportation'] = {}
+            
+            # Add flight details to transportation category
+            trip_data['category_views']['transportation'] = {
+                'flights': flight_info,
+                'summary': f"已确认航班：{flight_info.get('outbound', {}).get('flight_number', 'N/A')} 和 {flight_info.get('return', {}).get('flight_number', 'N/A')}"
+            }
+            
+            # Add flight items to the first day if it exists
+            if 'days' in trip_data and trip_data['days']:
+                first_day = trip_data['days'][0]
+                if 'items' not in first_day:
+                    first_day['items'] = []
+                
+                # Add outbound flight as first item
+                if flight_info.get('outbound'):
+                    outbound_item = {
+                        'item_id': f"flight_outbound_{int(time.time())}",
+                        'type': 'transport',
+                        'title': f"航班 {flight_info['outbound']['flight_number']}",
+                        'time': {
+                            'start': flight_info['outbound']['departure_time'],
+                            'end': flight_info['outbound']['arrival_time'],
+                            'timezone': 'JST'
+                        },
+                        'location': {
+                            'name': f"{flight_info['outbound']['departure_airport']} → {flight_info['outbound']['arrival_airport']}",
+                            'address': f"{flight_info['outbound']['departure_code']} → {flight_info['outbound']['arrival_code']}",
+                            'coordinates': None
+                        },
+                        'transport_info': f"国际航班 {flight_info['outbound']['flight_number']}",
+                        'booking': {
+                            'required': True,
+                            'methods': ['官网', '携程', '飞猪'],
+                            'links': {}
+                        },
+                        'notes': f"去程航班：{flight_info['outbound']['flight_number']}",
+                        'order_index': 0
+                    }
+                    first_day['items'].insert(0, outbound_item)
+                
+                # Add return flight to the last day
+                if flight_info.get('return') and len(trip_data['days']) > 1:
+                    last_day = trip_data['days'][-1]
+                    if 'items' not in last_day:
+                        last_day['items'] = []
+                    
+                    return_item = {
+                        'item_id': f"flight_return_{int(time.time())}",
+                        'type': 'transport',
+                        'title': f"航班 {flight_info['return']['flight_number']}",
+                        'time': {
+                            'start': flight_info['return']['departure_time'],
+                            'end': flight_info['return']['arrival_time'],
+                            'timezone': 'JST'
+                        },
+                        'location': {
+                            'name': f"{flight_info['return']['departure_airport']} → {flight_info['return']['arrival_airport']}",
+                            'address': f"{flight_info['return']['departure_code']} → {flight_info['return']['arrival_code']}",
+                            'coordinates': None
+                        },
+                        'transport_info': f"国际航班 {flight_info['return']['flight_number']}",
+                        'booking': {
+                            'required': True,
+                            'methods': ['官网', '携程', '飞猪'],
+                            'links': {}
+                        },
+                        'notes': f"回程航班：{flight_info['return']['flight_number']}",
+                        'order_index': len(last_day['items'])
+                    }
+                    last_day['items'].append(return_item)
+            
+            logger.info(f"Updated trip data with flight info")
+            return trip_data
+            
+        except Exception as e:
+            logger.error(f"Error updating trip with flight info: {e}")
+            return trip_data

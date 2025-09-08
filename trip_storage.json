@@ -1,0 +1,314 @@
+{
+  "trip_fallback_1757167591": {
+    "id": "trip_fallback_1757167591",
+    "title": "东京家庭五天四晚之旅",
+    "destination": "东京",
+    "duration": "5天4晚",
+    "travel_dates": null,
+    "travel_type": "family",
+    "budget_level": "moderate",
+    "group_size": 1,
+    "overview": "带着家人享受东京的文化、购物和娱乐，特别是迪士尼乐园的欢乐体验。",
+    "accommodations": [],
+    "itinerary": [
+      {
+        "day": 1,
+        "date": null,
+        "theme": "抵达东京",
+        "activities": [
+          {
+            "name": "上海浦东国际机场(PVG) → 东京羽田机场(HND)",
+            "type": "transportation",
+            "location": "东京羽田机场（HND）",
+            "duration": "3小时30分钟",
+            "cost": "¥2,500-3,500",
+            "description": "国际航班，建议提前2小时到达机场",
+            "tips": "请确认航班时间和登机口信息",
+            "booking_required": true
+          },
+          {
+            "name": "抵达东京活动",
+            "type": "sightseeing",
+            "location": "东京",
+            "duration": "全天",
+            "cost": "待定",
+            "description": "抵达东京的详细安排",
+            "tips": "请查看完整行程详情",
+            "booking_required": false
+          }
+        ],
+        "meals": [],
+        "transportation": [],
+        "estimated_cost": "待定",
+        "tips": "详细信息请参考原始回复"
+      },
+      {
+        "day": 2,
+        "date": null,
+        "theme": "东京迪士尼乐园",
+        "activities": [
+          {
+            "name": "東京迪士尼樂園",
+            "type": "sightseeing",
+            "location": "東京迪士尼樂園",
+            "duration": "上午",
+            "cost": "約600元/人",
+            "description": "前往東京迪士尼樂園，這是孩子們最期待的地方。確保提前在線購買門票。",
+            "tips": "建議提前在線購買門票，遊玩時間為整天",
+            "booking_required": true
+          }
+        ],
+        "meals": [],
+        "transportation": [],
+        "estimated_cost": "待定",
+        "tips": "详细信息请参考原始回复"
+      },
+      {
+        "day": 3,
+        "date": null,
+        "theme": "东京市区观光",
+        "activities": [
+          {
+            "name": "东京市区观光活动",
+            "type": "sightseeing",
+            "location": "东京",
+            "duration": "全天",
+            "cost": "待定",
+            "description": "东京市区观光的详细安排",
+            "tips": "请查看完整行程详情",
+            "booking_required": false
+          }
+        ],
+        "meals": [],
+        "transportation": [],
+        "estimated_cost": "待定",
+        "tips": "详细信息请参考原始回复"
+      }
+    ],
+    "departure_info": null,
+    "user_profile": null,
+    "dynamic_bookings": null,
+    "auxiliary_modules": null,
+    "trip_metadata": null,
+    "total_budget_estimate": "待定",
+    "packing_list": [],
+    "local_tips": [],
+    "emergency_info": {},
+    "created_at": "2025-09-08 03:45:31.269102+00:00",
+    "created_by": "system",
+    "chat_id": 7538294547,
+    "version": 14,
+    "tags": []
+  },
+  "trip_7538294547_1757169190": {
+    "id": "trip_7538294547_1757169190",
+    "title": "[已归档] 東京精彩之旅",
+    "destination": "東京",
+    "duration": "5天",
+    "travel_dates": null,
+    "travel_type": "family",
+    "budget_level": "moderate",
+    "group_size": 1,
+    "overview": "這是一個為期5天的家庭旅行行程，將帶您探索東京的主要景點和文化體驗，包括迪士尼樂園、淺草寺和澀谷的購物樂趣。",
+    "accommodations": [],
+    "itinerary": [
+      {
+        "day": 1,
+        "date": null,
+        "theme": "東京迪士尼樂園冒險",
+        "activities": [
+          {
+            "name": "東京迪士尼樂園",
+            "type": "sightseeing",
+            "location": "千葉縣浦安市舞浜1-1",
+            "duration": "9:00-22:00",
+            "cost": "8000日元/人",
+            "description": "在東京迪士尼樂園中享受一天的遊樂設施與表演，適合全家大小。",
+            "tips": "建議提前在線購票以避免排長隊。",
+            "booking_required": true
+          }
+        ],
+        "meals": [
+          "迪士尼園內餐廳"
+        ],
+        "transportation": [],
+        "estimated_cost": "10000日元/人（包括餐飲）",
+        "tips": "早到能享受更多設施，記得查看遊樂設施的等待時間。"
+      },
+      {
+        "day": 2,
+        "date": null,
+        "theme": "文化探索與購物",
+        "activities": [
+          {
+            "name": "淺草寺",
+            "type": "cultural",
+            "location": "台東區淺草2-3-1",
+            "duration": "9:00-12:00",
+            "cost": "免費",
+            "description": "參觀東京最古老的寺廟，體驗日本的傳統文化。",
+            "tips": "早上去人少，可以更好地欣賞寺廟的美。",
+            "booking_required": false
+          },
+          {
+            "name": "澀谷109購物中心",
+            "type": "shopping",
+            "location": "澀谷區道玄坂2-29-1",
+            "duration": "14:00-18:00",
+            "cost": "視購物而定",
+            "description": "在這個時尚潮流的聖地購物，享受最新的日本潮流。",
+            "tips": "建議選擇平日去，周末人會很多。",
+            "booking_required": false
+          }
+        ],
+        "meals": [
+          "淺草知名小吃"
+        ],
+        "transportation": [],
+        "estimated_cost": "5000日元/人（包括餐飲）",
+        "tips": "使用公共交通卡可以更加方便。"
+      }
+    ],
+    "departure_info": null,
+    "user_profile": null,
+    "dynamic_bookings": null,
+    "auxiliary_modules": null,
+    "trip_metadata": null,
+    "total_budget_estimate": "60000日元",
+    "packing_list": [],
+    "local_tips": [],
+    "emergency_info": {},
+    "created_at": "2025-09-06 14:33:30.708412+00:00",
+    "created_by": "user",
+    "chat_id": 7538294547,
+    "version": 1,
+    "tags": []
+  },
+  "test_trip_1": {
+    "id": "test_trip_1",
+    "title": "[已归档] 东京5日游（更新版）",
+    "destination": "东京",
+    "duration": "5天",
+    "travel_dates": null,
+    "travel_type": "couple",
+    "budget_level": "moderate",
+    "group_size": 1,
+    "overview": "东京经典5日游行程",
+    "accommodations": [],
+    "itinerary": [
+      {
+        "day": 1,
+        "date": null,
+        "theme": "抵达东京",
+        "activities": [
+          {
+            "name": "成田机场",
+            "type": "sightseeing",
+            "location": "成田机场",
+            "duration": "下午",
+            "cost": "免费",
+            "description": "抵达东京",
+            "tips": "建议购买JR Pass",
+            "booking_required": false
+          }
+        ],
+        "meals": [
+          "机场餐厅"
+        ],
+        "transportation": [],
+        "estimated_cost": "1000日元",
+        "tips": "购买交通卡"
+      },
+      {
+        "day": 2,
+        "date": null,
+        "theme": "浅草寺游览",
+        "activities": [
+          {
+            "name": "浅草寺",
+            "type": "cultural",
+            "location": "台东区浅草2-3-1",
+            "duration": "上午",
+            "cost": "免费",
+            "description": "参观东京最古老的寺庙",
+            "tips": "早上去人少",
+            "booking_required": false
+          }
+        ],
+        "meals": [
+          "浅草小吃"
+        ],
+        "transportation": [],
+        "estimated_cost": "2000日元",
+        "tips": "体验传统文化"
+      }
+    ],
+    "departure_info": null,
+    "user_profile": null,
+    "dynamic_bookings": null,
+    "auxiliary_modules": null,
+    "trip_metadata": null,
+    "total_budget_estimate": "50000日元",
+    "packing_list": [],
+    "local_tips": [],
+    "emergency_info": {},
+    "created_at": "2025-09-07 04:22:09.890932+00:00",
+    "created_by": "test_user",
+    "chat_id": 12345,
+    "version": 2,
+    "tags": []
+  },
+  "test_trip_2": {
+    "id": "test_trip_2",
+    "title": "巴黎浪漫之旅",
+    "destination": "巴黎",
+    "duration": "7天",
+    "travel_dates": null,
+    "travel_type": "couple",
+    "budget_level": "luxury",
+    "group_size": 1,
+    "overview": "巴黎浪漫7日游",
+    "accommodations": [],
+    "itinerary": [
+      {
+        "day": 1,
+        "date": null,
+        "theme": "抵达巴黎",
+        "activities": [
+          {
+            "name": "埃菲尔铁塔",
+            "type": "sightseeing",
+            "location": "巴黎7区",
+            "duration": "晚上",
+            "cost": "25欧元",
+            "description": "登塔看夜景",
+            "tips": "提前预订门票",
+            "booking_required": true
+          }
+        ],
+        "meals": [
+          "法式晚餐"
+        ],
+        "transportation": [],
+        "estimated_cost": "100欧元",
+        "tips": "体验法式浪漫"
+      }
+    ],
+    "departure_info": null,
+    "user_profile": null,
+    "dynamic_bookings": null,
+    "auxiliary_modules": null,
+    "trip_metadata": null,
+    "total_budget_estimate": "3000欧元",
+    "packing_list": [],
+    "local_tips": [],
+    "emergency_info": {},
+    "created_at": "2025-09-07 04:22:09.895088+00:00",
+    "created_by": "test_user",
+    "chat_id": 12345,
+    "version": 1,
+    "tags": []
+  },
+  "_active_12345": "test_trip_2",
+  "_active_7538294547": "trip_fallback_1757167591"
+}

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Waypal - 智能旅行规划</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="/static/css/trip_viewer.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <div class="logo">
+                    <i class="fas fa-plane"></i>
+                    <span>Waypal</span>
+                </div>
+                <nav class="nav">
+                    <a href="#" class="nav-link active">我的行程</a>
+                    <a href="#" class="nav-link">创建行程</a>
+                    <a href="#" class="nav-link">偏好设置</a>
+                </nav>
+                <div class="user-menu">
+                    <div class="user-avatar">
+                        <i class="fas fa-user"></i>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <div class="content-header">
+                <h1>我的旅行行程</h1>
+                <p class="subtitle">智能规划，轻松出行</p>
+                <button class="btn btn-primary">
+                    <i class="fas fa-plus"></i>
+                    创建新行程
+                </button>
+            </div>
+
+            <!-- Trip List -->
+            <div class="trip-grid" id="tripGrid">
+                <!-- Trip cards will be loaded here -->
+                <div class="trip-card">
+                    <div class="trip-header">
+                        <div class="trip-title">东京5日行程</div>
+                        <div class="trip-status active">进行中</div>
+                    </div>
+                    <div class="trip-meta">
+                        <div class="meta-item">
+                            <i class="fas fa-calendar"></i>
+                            <span>5天4夜</span>
+                        </div>
+                        <div class="meta-item">
+                            <i class="fas fa-yen-sign"></i>
+                            <span>¥10,800/人</span>
+                        </div>
+                        <div class="meta-item">
+                            <i class="fas fa-map-marker-alt"></i>
+                            <span>上海 → 东京</span>
+                        </div>
+                    </div>
+                    <div class="trip-preview">
+                        <div class="day-preview">
+                            <span class="day-number">DAY 1</span>
+                            <span class="day-route">上海 → 东京</span>
+                        </div>
+                        <div class="day-preview">
+                            <span class="day-number">DAY 2</span>
+                            <span class="day-route">东京市区</span>
+                        </div>
+                        <div class="day-preview">
+                            <span class="day-number">DAY 3</span>
+                            <span class="day-route">东京 → 河口湖</span>
+                        </div>
+                    </div>
+                    <div class="trip-actions">
+                        <button class="btn btn-outline" onclick="window.location.href='/trip/sample'">查看详情</button>
+                        <button class="btn btn-primary" onclick="window.location.href='/trip/sample'">继续规划</button>
+                    </div>
+                </div>
+
+                <!-- Empty state -->
+                <div class="empty-state" id="emptyState" style="display: none;">
+                    <div class="empty-icon">
+                        <i class="fas fa-plane-departure"></i>
+                    </div>
+                    <h3>还没有行程</h3>
+                    <p>开始创建你的第一个智能旅行行程吧！</p>
+                    <button class="btn btn-primary">
+                        <i class="fas fa-plus"></i>
+                        创建行程
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/static/js/trip_index.js"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import logging
 import uuid
 from typing import Dict, List, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from app.models.travel_plan import TravelPlan, PlanSummary, PlanUpdate
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,15 @@ class PlanStorage:
     
     def get_plan(self, plan_id: str) -> Optional[TravelPlan]:
         """Get a travel plan by ID"""
+        return self.plans.get(plan_id)
+    
+    def get_plan_by_chat_id(self, chat_id: int) -> Optional[TravelPlan]:
+        """Get the most recent plan for a specific chat"""
+        if chat_id not in self.chat_plans or not self.chat_plans[chat_id]:
+            return None
+        
+        # Get the most recent plan ID for this chat
+        plan_id = self.chat_plans[chat_id][-1]
         return self.plans.get(plan_id)
     
     def get_chat_plans(self, chat_id: int) -> List[PlanSummary]:
@@ -128,13 +137,18 @@ class PlanStorage:
         plan_ids = self.chat_plans[chat_id]
         
         # Remove plans older than max_age_days
-        cutoff_date = datetime.now() - timedelta(days=self.max_age_days)
+        cutoff_date = datetime.now(timezone.utc) - timedelta(days=self.max_age_days)
         valid_plan_ids = []
         
         for plan_id in plan_ids:
             if plan_id in self.plans:
                 plan = self.plans[plan_id]
-                if plan.created_at >= cutoff_date:
+                # Ensure both datetimes are timezone-aware for comparison
+                plan_created_at = plan.created_at
+                if plan_created_at.tzinfo is None:
+                    plan_created_at = plan_created_at.replace(tzinfo=timezone.utc)
+                
+                if plan_created_at >= cutoff_date:
                     valid_plan_ids.append(plan_id)
                 else:
                     # Remove old plan

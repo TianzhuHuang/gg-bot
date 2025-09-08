@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # OpenAI Configuration
     openai_api_key: str = Field(..., description="OpenAI API key")
     openai_model: str = Field(default="gpt-4o-mini", description="OpenAI model to use")
-    openai_max_tokens: int = Field(default=1000, description="Maximum tokens for OpenAI responses")
+    openai_max_tokens: int = Field(default=4000, description="Maximum tokens for OpenAI responses")
     openai_temperature: float = Field(default=0.7, description="Temperature for OpenAI responses")
 
 
@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     tavily_token: str = Field(..., description="Tavily API key")
     amadeus_api_key: str = Field(default="", description="Amadeus API key")
     amadeus_api_secret: str = Field(default="", description="Amadeus API secret")
+    firecrawl_api_key: str = Field(default="", description="Firecrawl API key")
+    
+    # Database Configuration
+    database_url: str = Field(default="postgresql://localhost/travelbot", description="Database connection URL")
+    
+    # Google Maps Configuration
+    google_maps_api_key: str = Field(default="", description="Google Maps API key")
 
 
 # Global settings instance

@@ -28,6 +28,7 @@ class ActivityType(str, Enum):
     SHOPPING = "shopping"
     NIGHTLIFE = "nightlife"
     NATURE = "nature"
+    TRANSPORTATION = "transportation"
 
 
 class Accommodation(BaseModel):
@@ -85,6 +86,25 @@ class TravelPlan(BaseModel):
     overview: str = Field(..., description="Trip overview and highlights")
     accommodations: List[Accommodation] = Field(default_factory=list, description="Recommended accommodations")
     itinerary: List[DayItinerary] = Field(..., description="Day-by-day itinerary")
+    
+    # Departure information
+    departure_info: Optional[Dict[str, Any]] = Field(None, description="Departure and flight information")
+    
+    # ==================== 新增扩展字段 ====================
+    
+    # 用户偏好 (user_profile)
+    user_profile: Optional[Dict[str, Any]] = Field(None, description="User preferences and profile")
+    
+    # 动态预订类型 (dynamic_bookings)
+    dynamic_bookings: Optional[Dict[str, Any]] = Field(None, description="Dynamic booking types (flights, hotels, car_rental, etc.)")
+    
+    # 辅助模块 (auxiliary_modules)
+    auxiliary_modules: Optional[Dict[str, Any]] = Field(None, description="Auxiliary modules (weather, packing, map_pins, cultural_tips)")
+    
+    # 行程元信息 (trip_metadata)
+    trip_metadata: Optional[Dict[str, Any]] = Field(None, description="Trip metadata (booking_status, shareable_link, collaborators, version, archived)")
+    
+    # ==================== 原有字段 ====================
     
     # Practical information
     total_budget_estimate: str = Field(..., description="Total estimated budget")

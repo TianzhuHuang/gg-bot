@@ -25,9 +25,18 @@ class FollowUpQuestionService:
     """Service to generate contextual follow-up questions for faster planning"""
     
     def __init__(self):
-        self.client = AsyncOpenAI(api_key=settings.openai_api_key)
+        self.client = None  # 延迟初始化
         self.model = settings.openai_model
         self.question_templates = self._init_question_templates()  # Keep as fallback
+    
+    def _get_client(self):
+        """获取OpenAI客户端，延迟初始化"""
+        if self.client is None:
+            self.client = AsyncOpenAI(
+                api_key=settings.openai_api_key,
+                timeout=30.0
+            )
+        return self.client
         
     def _init_question_templates(self) -> Dict[QuestionType, List[str]]:
         """Initialize question templates for different scenarios"""
@@ -291,7 +300,7 @@ class FollowUpQuestionService:
             logger.info("Generating LLM follow-up questions")
             
             # Call OpenAI with JSON mode for structured output
-            response = await self.client.chat.completions.create(
+            response = await self._get_client().chat.completions.create(
                 model=self.model,
                 messages=[
                     {"role": "system", "content": system_prompt},
@@ -405,7 +414,7 @@ Max questions: {max_questions}
 
 Latest Exchange:
 User said: "{user_message}"
-Bot responded: "{bot_response}"
+Bot responded: "{bot_response.replace('{', '{{').replace('}', '}}')}"
 
 """
         
@@ -507,7 +516,7 @@ Return JSON with your analysis and questions."""
             logger.info("Generating structured LLM follow-up questions")
             
             # Call OpenAI with JSON mode for structured output
-            response = await self.client.chat.completions.create(
+            response = await self._get_client().chat.completions.create(
                 model=self.model,
                 messages=[
                     {"role": "system", "content": system_prompt},

@@ -55,6 +55,8 @@ class TravelBot:
         
         logger.info(f"Starting {settings.bot_name}...")
         logger.info(f"Using OpenAI model: {settings.openai_model}")
+        
+        # Run the application
         self.application.run_polling()
 
 

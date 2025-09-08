@@ -21,7 +21,10 @@ logger = logging.getLogger(__name__)
 
 class LLMService:
     def __init__(self):
-        self.client = AsyncOpenAI(api_key=settings.openai_api_key)
+        self.client = AsyncOpenAI(
+            api_key=settings.openai_api_key,
+            timeout=30.0  # 30 second timeout
+        )
         self.model = settings.openai_model
         self.vision_model = "gpt-4o-mini"  # Vision-capable model
         self.max_tokens = settings.openai_max_tokens
