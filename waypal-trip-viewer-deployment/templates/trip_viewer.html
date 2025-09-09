@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ trip.trip_name }} - Waypal</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="/static/css/trip_viewer.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <div class="logo">
+                    <i class="fas fa-plane"></i>
+                    <span>Waypal</span>
+                </div>
+                <nav class="nav">
+                    <a href="/" class="nav-link">
+                        <i class="fas fa-arrow-left"></i>
+                        返回行程列表
+                    </a>
+                </nav>
+                <div class="header-actions">
+                    <button class="btn btn-outline">
+                        <i class="fas fa-share"></i>
+                        分享
+                    </button>
+                    <button class="btn btn-primary">
+                        <i class="fas fa-edit"></i>
+                        编辑
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Trip Header -->
+            <div class="trip-header">
+                <div class="trip-title">
+                    <h1>{{ trip.trip_name }}</h1>
+                    <div class="trip-tags">
+                        <span class="tag">{{ trip.budget_per_person }}</span>
+                        <span class="tag">{{ trip.departure_info.departure_city }} → {{ trip.departure_info.arrival_airport }}</span>
+                    </div>
+                </div>
+                <div class="trip-meta">
+                    <div class="meta-item">
+                        <i class="fas fa-calendar"></i>
+                        <span>{{ trip.days|length }}天行程</span>
+                    </div>
+                    <div class="meta-item">
+                        <i class="fas fa-clock"></i>
+                        <span>出发日期待定</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Map Section -->
+            <div class="map-section">
+                <div class="map-container" id="mapContainer">
+                    <div class="map-header">
+                        <h3>行程路线</h3>
+                        <button class="btn btn-sm btn-outline" id="fullscreenBtn">
+                            <i class="fas fa-expand"></i>
+                            全屏
+                        </button>
+                    </div>
+                    <div id="map" class="map"></div>
+                </div>
+            </div>
+
+            <!-- Navigation Tabs -->
+            <div class="nav-tabs">
+                <button class="tab-btn active" data-tab="overview">
+                    <i class="fas fa-list"></i>
+                    行程概览
+                </button>
+                {% for day in trip.days %}
+                <button class="tab-btn" data-tab="day{{ day.day_number }}">
+                    <span>DAY {{ day.day_number }}</span>
+                    {% if day.day_number == 3 %}
+                    <span class="new-badge">new</span>
+                    {% endif %}
+                </button>
+                {% endfor %}
+                <button class="tab-btn" data-tab="transportation">
+                    <i class="fas fa-bus"></i>
+                    大交通
+                </button>
+                <button class="tab-btn" data-tab="accommodations">
+                    <i class="fas fa-bed"></i>
+                    酒店
+                </button>
+                <button class="tab-btn" data-tab="visa">
+                    <i class="fas fa-passport"></i>
+                    签证
+                </button>
+                <button class="tab-btn" data-tab="preferences">
+                    <i class="fas fa-heart"></i>
+                    用户偏好
+                </button>
+            </div>
+
+            <!-- Content Area -->
+            <div class="content-area">
+                <!-- Overview Tab -->
+                <div class="tab-content active" id="overview">
+                    <div class="overview-grid">
+                        {% for day in trip.days %}
+                        <div class="day-summary-card">
+                            <div class="day-header">
+                                <span class="day-number">DAY {{ day.day_number }}</span>
+                                <span class="day-route">{{ day.route }}</span>
+                            </div>
+                            <div class="day-summary">{{ day.summary }}</div>
+                            <div class="day-todos">
+                                {% for todo in day.todo_list %}
+                                <span class="todo-item">
+                                    <i class="fas fa-clock"></i>
+                                    {{ todo }}
+                                </span>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <!-- Day Tabs -->
+                {% for day in trip.days %}
+                <div class="tab-content" id="day{{ day.day_number }}">
+                    <div class="day-header">
+                        <h2>DAY {{ day.day_number }}</h2>
+                        <span class="day-route">{{ day.route }}</span>
+                        <button class="btn btn-outline btn-sm">
+                            <i class="fas fa-edit"></i>
+                            我要调整
+                        </button>
+                    </div>
+                    
+                    <div class="timeline">
+                        {% for item in day.items %}
+                        <div class="timeline-item">
+                            <div class="timeline-icon">
+                                {% if item.type == 'meal' %}
+                                <i class="fas fa-utensils"></i>
+                                {% elif item.type == 'transport' %}
+                                <i class="fas fa-train"></i>
+                                {% elif item.type == 'activity' %}
+                                <i class="fas fa-map-marker-alt"></i>
+                                {% elif item.type == 'hotel' %}
+                                <i class="fas fa-bed"></i>
+                                {% else %}
+                                <i class="fas fa-circle"></i>
+                                {% endif %}
+                            </div>
+                            <div class="timeline-content">
+                                <div class="item-header">
+                                    <h3>{{ item.title }}</h3>
+                                    {% if item.time %}
+                                    <span class="item-time">{{ item.time.start }} - {{ item.time.end }}</span>
+                                    {% endif %}
+                                </div>
+                                {% if item.location %}
+                                <div class="item-location">
+                                    <i class="fas fa-map-marker-alt"></i>
+                                    {{ item.location.name }}
+                                    {% if item.rating and item.rating.google %}
+                                    <span class="rating">Google {{ item.rating.google }}分</span>
+                                    {% endif %}
+                                    {% if item.price and item.price.per_person %}
+                                    <span class="price">{{ item.price.per_person }}</span>
+                                    {% endif %}
+                                </div>
+                                {% endif %}
+                                {% if item.notes %}
+                                <div class="item-notes">{{ item.notes }}</div>
+                                {% endif %}
+                                {% if item.booking and item.booking.links %}
+                                <div class="item-booking">
+                                    {% for method, url in item.booking.links.items() %}
+                                    <button class="btn btn-sm btn-outline">{{ method }}</button>
+                                    {% endfor %}
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endfor %}
+
+                <!-- Category Tabs -->
+                <div class="tab-content" id="transportation">
+                    <h2>大交通</h2>
+                    <div class="category-content">
+                        <p>交通信息将在这里显示...</p>
+                    </div>
+                </div>
+
+                <div class="tab-content" id="accommodations">
+                    <h2>酒店住宿</h2>
+                    <div class="category-content">
+                        <p>酒店信息将在这里显示...</p>
+                    </div>
+                </div>
+
+                <div class="tab-content" id="visa">
+                    <h2>签证信息</h2>
+                    <div class="category-content">
+                        <p>签证要求将在这里显示...</p>
+                    </div>
+                </div>
+
+                <div class="tab-content" id="preferences">
+                    <h2>用户偏好</h2>
+                    <div class="preferences-content">
+                        {% if trip.user_preferences %}
+                        <div class="preference-section">
+                            <h3>旅行风格</h3>
+                            <div class="preference-tags">
+                                {% for style in trip.user_preferences.preferences.get('travel_style', []) %}
+                                <span class="preference-tag">{{ style }}</span>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% else %}
+                        <div class="empty-preferences">
+                            <i class="fas fa-heart"></i>
+                            <p>还没有设置偏好，让AI更好地了解你的喜好吧！</p>
+                            <button class="btn btn-primary">设置偏好</button>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="/static/js/trip_viewer.js"></script>
+    <script>
+        // Pass trip data to JavaScript
+        window.tripData = {{ trip.model_dump() | tojson }};
+    </script>
+</body>
+</html>
