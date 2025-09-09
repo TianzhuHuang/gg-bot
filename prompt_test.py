@@ -32,49 +32,49 @@ chats = [
     },
 ]
 
-chats_qa = [
-    {
-        'user': '天柱',
-        'content': '@天赐 @丹静 你们看看上面行程有没有问题，咱们商量下啊'
-    },
-    {
-        'user': '天赐',
-        'content': '好 我也让我老婆看'
-    },
-    {
-        'user': '天柱',
-        'content': '@GoodGuideAl_Bot 帮我们看下10月1号 东方航空公司上海出发10月5号晚上回上海的往返航班、给我看一下航班信息和价格。'
-    },
-]
-chats_qa2 = [
-    {
-        'user': '天赐',
-        'content': '我们富士山酒店住哪呢?'
-    },
-    {
-        'user': '天柱',
-        'content': '@GoodGuideAL_Bot 有哪些富士山的温泉酒店适合我们家庭？帮忙推荐下吧'
-    }
-]
+# chats_qa = [
+#     {
+#         'user': '天柱',
+#         'content': '@天赐 @丹静 你们看看上面行程有没有问题，咱们商量下啊'
+#     },
+#     {
+#         'user': '天赐',
+#         'content': '好 我也让我老婆看'
+#     },
+#     {
+#         'user': '天柱',
+#         'content': '@GoodGuideAl_Bot 帮我们看下10月1号 东方航空公司上海出发10月5号晚上回上海的往返航班、给我看一下航班信息和价格。'
+#     },
+# ]
+# chats_qa2 = [
+#     {
+#         'user': '天赐',
+#         'content': '我们富士山酒店住哪呢?'
+#     },
+#     {
+#         'user': '天柱',
+#         'content': '@GoodGuideAL_Bot 有哪些富士山的温泉酒店适合我们家庭？帮忙推荐下吧'
+#     }
+# ]
 
-chats_qa3 = [
-    {
-        'user': '天柱',
-        'content': [
-            {
-                "type": "text",
-                "text": "@GoodGuideAL_Bot 这个地方看起来很不错，是在哪里啊？离我们箱根住的酒店远不远？"
-            },
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": test_image,
-                    "detail": "high"
-                }
-            }
-        ]
-    }
-]
+# chats_qa3 = [
+#     {
+#         'user': '天柱',
+#         'content': [
+#             {
+#                 "type": "text",
+#                 "text": "@GoodGuideAL_Bot 这个地方看起来很不错，是在哪里啊？离我们箱根住的酒店远不远？"
+#             },
+#             {
+#                 "type": "image_url",
+#                 "image_url": {
+#                     "url": test_image,
+#                     "detail": "high"
+#                 }
+#             }
+#         ]
+#     }
+# ]
 
 
 async def test():
@@ -94,29 +94,29 @@ async def test():
         }
         messages.append(openai_message)
 
-    for chat in chats_qa:
-        openai_message = {
-            "role": 'user',
-            "content": chat['content'],
-            "name": chat['user']
-        }
-        messages.append(openai_message)
+    # for chat in chats_qa:
+    #     openai_message = {
+    #         "role": 'user',
+    #         "content": chat['content'],
+    #         "name": chat['user']
+    #     }
+    #     messages.append(openai_message)
 
-    for chat in chats_qa2:
-        openai_message = {
-            "role": 'user',
-            "content": chat['content'],
-            "name": chat['user']
-        }
-        messages.append(openai_message)
+    # for chat in chats_qa2:
+    #     openai_message = {
+    #         "role": 'user',
+    #         "content": chat['content'],
+    #         "name": chat['user']
+    #     }
+    #     messages.append(openai_message)
 
-    for chat in chats_qa3:
-        openai_message = {
-            "role": 'user',
-            "content": chat['content'],
-            "name": chat['user']
-        }
-        messages.append(openai_message)
+    # for chat in chats_qa3:
+    #     openai_message = {
+    #         "role": 'user',
+    #         "content": chat['content'],
+    #         "name": chat['user']
+    #     }
+    #     messages.append(openai_message)
 
     ret = await llm_service.debug(messages=messages)
 
