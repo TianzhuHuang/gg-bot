@@ -369,3 +369,5 @@ class TravelStateMachine:
 # 全局实例
 travel_state_machine = TravelStateMachine()
 
+
+

@@ -342,3 +342,5 @@ class PlanUpdateResponse(BaseModel):
     new_version: int = Field(..., description="新版本号")
     message: str = Field(..., description="响应消息")
 
+
+

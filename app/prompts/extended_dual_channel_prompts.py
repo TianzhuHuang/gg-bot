@@ -484,3 +484,5 @@ def get_function_calling_schema() -> Dict[str, Any]:
     """获取Function Calling参数模式"""
     return FUNCTION_CALLING_SCHEMA
 
+
+
